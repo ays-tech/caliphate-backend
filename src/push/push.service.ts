@@ -29,7 +29,8 @@ export class PushService implements OnModuleInit {
 
     const pub  = process.env.VAPID_PUBLIC_KEY;
     const priv = process.env.VAPID_PRIVATE_KEY;
-    const mail = process.env.VAPID_EMAIL || 'admin@lo9in.com';
+    // Accept either "admin@x.com" or "mailto:admin@x.com"
+    const mail = (process.env.VAPID_EMAIL || 'admin@lo9in.com').replace(/^mailto:/, '');
 
     if (!pub || !priv) {
       this.logger.warn(
@@ -46,21 +47,17 @@ export class PushService implements OnModuleInit {
   }
 
   // ── Subscribe ─────────────────────────────────────────────────────
-  async subscribe(sub: {
-    endpoint: string;
-    keys: { p256dh: string; auth: string };
-    userId?: string;
-  }) {
-    return this.prisma.pushSubscription.upsert({
+  async subscribe(sub: { endpoint: string; keys: { p256dh: string; auth: string } }) {
+    await this.prisma.pushSubscription.upsert({
       where:  { endpoint: sub.endpoint },
-      update: { p256dh: sub.keys.p256dh, auth: sub.keys.auth, userId: sub.userId ?? null },
+      update: { p256dh: sub.keys.p256dh, auth: sub.keys.auth },
       create: {
         endpoint: sub.endpoint,
         p256dh:   sub.keys.p256dh,
         auth:     sub.keys.auth,
-        userId:   sub.userId ?? null,
       },
     });
+    return { message: 'Subscribed' };
   }
 
   // ── Unsubscribe ───────────────────────────────────────────────────
@@ -79,8 +76,8 @@ export class PushService implements OnModuleInit {
     const data = JSON.stringify({
       title: payload.title,
       body:  payload.body,
-      icon:  payload.icon ?? '/icons/icon-192.png',
-      badge: '/icons/icon-192.png',
+      icon:  payload.icon ?? '/icons/web-app-manifest-192x192.png',
+      badge: '/icons/web-app-manifest-192x192.png',
       url:   payload.url  ?? '/',
       tag:   payload.tag  ?? 'makhtaba',
     });

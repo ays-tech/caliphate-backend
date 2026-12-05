@@ -1,8 +1,14 @@
 import { UnsupportedMediaTypeException } from '@nestjs/common';
+import * as path from 'path';
 import multer = require('multer');
 
-
 const MB = 1024 * 1024;
+
+// Large uploads stream to disk here instead of being buffered in RAM.
+// Kept outside /uploads so partial files are never publicly served;
+// StorageService moves them into place and removes leftovers.
+export const TEMP_UPLOAD_DIR = path.join(process.cwd(), 'tmp-uploads');
+const diskStorage = multer.diskStorage({ destination: TEMP_UPLOAD_DIR });
 
 // ── Allowed MIME types ────────────────────────────────────────────────
 export const IMAGE_TYPES = [
@@ -79,7 +85,7 @@ export const imageUploadOptions = {
  * Max 500 MB to accommodate large video lectures.
  */
 export const bookFileUploadOptions = {
-  storage:    multer.memoryStorage(),
+  storage:    diskStorage,
   limits:     { fileSize: 500 * MB },
   fileFilter: bookFileFilter,
 };
@@ -91,7 +97,7 @@ export const bookFileUploadOptions = {
  * Per-field type validation is enforced in the service layer.
  */
 export const createBookMultipartOptions = {
-  storage:    multer.memoryStorage(),
+  storage:    diskStorage,
   limits:     { fileSize: 500 * MB },
   fileFilter: (_req: any, file: Express.Multer.File, cb: any) => {
     const allowed = [...IMAGE_TYPES, ...BOOK_FILE_TYPES];

@@ -7,7 +7,9 @@ import {
 import { FileFieldsInterceptor, FileInterceptor } from '@nestjs/platform-express';
 import { SkipThrottle } from '@nestjs/throttler';
 import { BooksService } from './books.service';
+import { StorageService } from '../storage/storage.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { OptionalJwtAuthGuard } from '../auth/optional-jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { ApprovedScholarGuard } from '../common/guards/approved-scholar.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -18,9 +20,18 @@ import {
   imageUploadOptions, bookFileUploadOptions, createBookMultipartOptions,
 } from '../common/upload.config';
 
+// NaN / missing → fallback; clamping happens in the service
+const toInt = (v: string | undefined, fallback: number) => {
+  const n = parseInt(v ?? '', 10);
+  return Number.isFinite(n) ? n : fallback;
+};
+
 @Controller('books')
 export class BooksController {
-  constructor(private booksService: BooksService) {}
+  constructor(
+    private booksService: BooksService,
+    private storage:      StorageService,
+  ) {}
 
   // ── Public ────────────────────────────────────────────────────────────
   @Get()
@@ -36,21 +47,21 @@ export class BooksController {
   ) {
     return this.booksService.findAll({
       search, scholarId, type, language, format,
-      page:  page  ? parseInt(page)  : 1,
-      limit: limit ? parseInt(limit) : 12,
+      page:  toInt(page, 1),
+      limit: toInt(limit, 12),
     });
   }
 
   @Get('most-read')
   @SkipThrottle()
   findMostRead(@Query('limit') limit?: string) {
-    return this.booksService.findMostRead(limit ? parseInt(limit) : 6);
+    return this.booksService.findMostRead(toInt(limit, 6));
   }
 
   @Get('recent')
   @SkipThrottle()
   findRecent(@Query('limit') limit?: string) {
-    return this.booksService.findRecent(limit ? parseInt(limit) : 6);
+    return this.booksService.findRecent(toInt(limit, 6));
   }
 
   // ── Scholar: my books ─────────────────────────────────────────────────
@@ -74,21 +85,26 @@ export class BooksController {
   ) {
     return this.booksService.findAllAdmin({
       search, status,
-      page:  page  ? parseInt(page)  : 1,
-      limit: limit ? parseInt(limit) : 12,
+      page:  toInt(page, 1),
+      limit: toInt(limit, 12),
     });
   }
 
+  // Public: approved volume files are already served openly from /uploads
   @Get('volumes/:volumeId/download')
-  @UseGuards(JwtAuthGuard)
   getSignedUrl(@Param('volumeId', ParseUUIDPipe) volumeId: string) {
     return this.booksService.getSignedVolumeUrl(volumeId);
   }
 
+  // Non-approved books are visible only to admins and the uploader
   @Get(':id')
+  @UseGuards(OptionalJwtAuthGuard)
   @SkipThrottle()
-  findOne(@Param('id', ParseUUIDPipe) id: string) {
-    return this.booksService.findOne(id);
+  findOne(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user?: any,
+  ) {
+    return this.booksService.findOne(id, user);
   }
 
   // ── Create ────────────────────────────────────────────────────────────
@@ -106,13 +122,12 @@ export class BooksController {
     @CurrentUser() user: any,
     @UploadedFiles() files?: { cover?: Express.Multer.File[]; bookFile?: Express.Multer.File[] },
   ) {
-    return this.booksService.create(
-      body,
-      user.id,
-      user.role,
-      files?.cover?.[0],
-      files?.bookFile?.[0],
-    );
+    const cover    = files?.cover?.[0];
+    const bookFile = files?.bookFile?.[0];
+    // Temp files are left behind if the service rejects before storing them
+    return this.booksService
+      .create(body, user.id, user.role, cover, bookFile)
+      .finally(() => this.storage.discardTemp(cover, bookFile));
   }
 
   // ── Submit for review (DRAFT → PENDING) ──────────────────────────────
@@ -148,7 +163,9 @@ export class BooksController {
     @CurrentUser() user: any,
     @UploadedFile() file: Express.Multer.File,
   ) {
-    return this.booksService.addVolume(bookId, body, file, user.id, user.role);
+    return this.booksService
+      .addVolume(bookId, body, file, user.id, user.role)
+      .finally(() => this.storage.discardTemp(file));
   }
 
   // ── Admin approve / reject ────────────────────────────────────────────

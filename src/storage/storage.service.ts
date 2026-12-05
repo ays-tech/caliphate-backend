@@ -1,9 +1,10 @@
 import {
-  Injectable, InternalServerErrorException, Logger, OnModuleInit,
+  Injectable, InternalServerErrorException, BadRequestException, Logger, OnModuleInit,
 } from '@nestjs/common';
 import * as fs   from 'fs';
 import * as path from 'path';
 import { v4 as uuidv4 } from 'uuid';
+import { TEMP_UPLOAD_DIR } from '../common/upload.config';
 
 // sharp loaded at runtime so missing package gives a clear warning
 // instead of crashing the build
@@ -13,6 +14,28 @@ try { sharp = require('sharp'); } catch { /* not installed */ }
 const IMAGE_MIMETYPES = new Set([
   'image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/avif',
 ]);
+
+// Extension derived from the (already whitelisted) MIME type — never from the
+// client filename, so x.html with a spoofed mimetype can't be served as HTML
+const MIME_EXT: Record<string, string> = {
+  'application/pdf':      'pdf',
+  'application/epub+zip': 'epub',
+  'audio/mpeg':           'mp3',
+  'audio/mp4':            'm4a',
+  'audio/ogg':            'ogg',
+  'audio/wav':            'wav',
+  'audio/webm':           'weba',
+  'video/mp4':            'mp4',
+  'video/webm':           'webm',
+  'video/ogg':            'ogv',
+  'video/quicktime':      'mov',
+  // images only land here when sharp is missing
+  'image/jpeg':           'jpg',
+  'image/jpg':            'jpg',
+  'image/png':            'png',
+  'image/webp':           'webp',
+  'image/avif':           'avif',
+};
 
 // Max dimensions per folder type
 const IMAGE_CONFIG: Record<string, { width: number; height: number; quality: number }> = {
@@ -29,6 +52,14 @@ export class StorageService implements OnModuleInit {
   private readonly baseUrl   = (process.env.API_URL || 'http://localhost:3001').replace(/\/$/, '');
 
   onModuleInit() {
+    // Leftovers from a crash mid-upload
+    fs.rmSync(TEMP_UPLOAD_DIR, { recursive: true, force: true });
+    fs.mkdirSync(TEMP_UPLOAD_DIR, { recursive: true });
+
+    if (process.env.NODE_ENV === 'production' && !process.env.API_URL) {
+      this.logger.warn('API_URL not set — upload URLs will point at http://localhost:3001');
+    }
+
     for (const folder of ['covers', 'scholars', 'volumes', 'avatars']) {
       const dir = path.join(this.uploadDir, folder);
       if (!fs.existsSync(dir)) {
@@ -51,9 +82,10 @@ export class StorageService implements OnModuleInit {
   }
 
   // ── Sanitise filename ─────────────────────────────────────────────────
-  private sanitise(original: string): string {
-    const parts = original.split('.');
-    const ext   = (parts.length > 1 ? parts.pop()! : 'bin').toLowerCase().slice(0, 10);
+  private sanitise(original: string, mimetype: string): string {
+    const parts = (original || '').split('.');
+    if (parts.length > 1) parts.pop();
+    const ext   = MIME_EXT[mimetype] || 'bin';
     const base  = parts.join('-')
       .replace(/[^a-zA-Z0-9-_]/g, '-')
       .replace(/-+/g, '-')
@@ -63,10 +95,28 @@ export class StorageService implements OnModuleInit {
   }
 
   // ── Upload ────────────────────────────────────────────────────────────
+  // Accepts memory-stored files (file.buffer) and disk-stored temp files
+  // (file.path). Temp files are moved into place or removed.
   async uploadFile(file: Express.Multer.File, folder: string): Promise<string> {
-    if (!file?.buffer?.length) {
-      throw new InternalServerErrorException('File buffer is empty');
+    try {
+      return await this.store(file, folder);
+    } finally {
+      await this.discardTemp(file);
     }
+  }
+
+  // Removes a multer temp file if it is still there (no-op for memory files)
+  async discardTemp(...files: (Express.Multer.File | undefined)[]): Promise<void> {
+    await Promise.all(
+      files.filter((f) => f?.path).map((f) => fs.promises.rm(f.path, { force: true })),
+    );
+  }
+
+  private async store(file: Express.Multer.File, folder: string): Promise<string> {
+    if (!file?.size || (!file.path && !file.buffer?.length)) {
+      throw new BadRequestException('File is empty');
+    }
+    const source = file.path || file.buffer;
 
     const folderPath = path.join(this.uploadDir, folder);
     if (!fs.existsSync(folderPath)) {
@@ -82,7 +132,7 @@ export class StorageService implements OnModuleInit {
       const filePath = path.join(folderPath, filename);
       const before   = file.size;
 
-      await sharp(file.buffer)
+      await sharp(source)
         .rotate()                        // auto-rotate from EXIF
         .resize(cfg.width, cfg.height, {
           fit:         'inside',         // never upscale, keep aspect ratio
@@ -102,12 +152,19 @@ export class StorageService implements OnModuleInit {
     }
 
     // ── Non-image files (PDFs, audio, video) — save as-is ────────────
-    const filename = `${uuidv4()}-${this.sanitise(file.originalname)}`;
+    const filename = `${uuidv4()}-${this.sanitise(file.originalname, file.mimetype)}`;
     const filePath = path.join(folderPath, filename);
     const sizeMB   = (file.size / 1_048_576).toFixed(2);
 
     this.logger.log(`Saving ${folder}/${filename} (${sizeMB} MB)…`);
-    await fs.promises.writeFile(filePath, file.buffer);
+    if (file.path) {
+      await fs.promises.rename(file.path, filePath).catch(async (e) => {
+        if (e.code !== 'EXDEV') throw e;
+        await fs.promises.copyFile(file.path, filePath);   // across filesystems
+      });
+    } else {
+      await fs.promises.writeFile(filePath, file.buffer);
+    }
     this.logger.log(`Saved OK: ${folder}/${filename}`);
 
     return `${this.baseUrl}/uploads/${folder}/${filename}`;

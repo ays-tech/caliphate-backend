@@ -9,13 +9,13 @@ import { ScholarsModule } from './scholars/scholars.module';
 import { BooksModule } from './books/books.module';
 import { EventsModule } from './events/events.module';
 import { PushModule } from './push/push.module';
+import { HealthController } from './health/health.controller';
 
 @Module({
   imports: [
-    ThrottlerModule.forRoot([
-      { name: 'default', ttl: 60_000, limit: 60 },
-      { name: 'auth',    ttl: 60_000, limit: 10 },
-    ]),
+    // Single global throttler — in v5 every named throttler applies to every
+    // route, so stricter auth limits are set per-route via @Throttle({ default })
+    ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 60 }]),
     PrismaModule,
     StorageModule,
     AuthModule,
@@ -25,6 +25,7 @@ import { PushModule } from './push/push.module';
     EventsModule,
     PushModule,
   ],
+  controllers: [HealthController],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
   ],

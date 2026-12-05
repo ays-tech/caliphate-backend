@@ -1,21 +1,24 @@
 {
   "name": "caliphate-backend",
   "version": "1.0.0",
+  "engines": {
+    "node": ">=18.18"
+  },
   "scripts": {
-    "build": "nest build",
+    "build": "prisma generate && nest build",
     "start": "nest start",
     "start:dev": "nest start --watch",
-    "start:prod": "node dist/main"
+    "start:prod": "node dist/main",
+    "migrate:deploy": "prisma migrate deploy",
+    "seed": "prisma db seed",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.400.0",
-    "@aws-sdk/s3-request-presigner": "^3.400.0",
     "@nestjs/common": "^10.0.0",
     "@nestjs/core": "^10.0.0",
     "@nestjs/jwt": "^10.1.0",
     "@nestjs/passport": "^10.0.0",
     "@nestjs/platform-express": "^10.0.0",
-    "@nestjs/serve-static": "^4.0.0",
     "@nestjs/throttler": "^5.0.0",
     "@prisma/client": "^5.0.0",
     "bcryptjs": "^2.4.3",
@@ -24,10 +27,12 @@
     "multer": "^1.4.5-lts.1",
     "passport": "^0.6.0",
     "passport-jwt": "^4.0.1",
+    "prisma": "^5.0.0",
     "reflect-metadata": "^0.1.13",
     "rxjs": "^7.8.1",
     "sharp": "^0.34.5",
-    "uuid": "^9.0.0"
+    "uuid": "^9.0.0",
+    "web-push": "^3.6.7"
   },
   "devDependencies": {
     "@nestjs/cli": "^10.0.0",
@@ -38,12 +43,16 @@
     "@types/multer": "^1.4.13",
     "@types/node": "^20.3.1",
     "@types/web-push": "^3.6.3",
-    "prisma": "^5.0.0",
     "ts-node": "^10.9.2",
-    "typescript": "^5.1.3",
-    "web-push": "^3.6.7"
+    "typescript": "^5.1.3"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"
+  },
+  "allowScripts": {
+    "@prisma/client@5.22.0": true,
+    "@prisma/engines@5.22.0": true,
+    "prisma@5.22.0": true,
+    "sharp@0.34.5": true
   }
 }

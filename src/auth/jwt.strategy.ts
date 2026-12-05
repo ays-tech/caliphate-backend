@@ -2,13 +2,14 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PrismaService } from '../prisma/prisma.service';
+import { getJwtSecret } from './jwt.constants';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(private prisma: PrismaService) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
-      secretOrKey: process.env.JWT_SECRET || 'fallback-secret',
+      secretOrKey:    getJwtSecret(),
     });
   }
 
@@ -17,6 +18,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       where: { id: payload.sub },
     });
     if (!user) throw new UnauthorizedException();
-    return user;
+
+    const { password: _password, ...safe } = user;
+    // Unapproved admins are treated as normal users until a super admin approves
+    if (safe.role === 'ADMIN' && !safe.approved) return { ...safe, role: 'USER' as const };
+    return safe;
   }
 }

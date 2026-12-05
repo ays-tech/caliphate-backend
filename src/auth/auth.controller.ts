@@ -11,13 +11,13 @@ export class AuthController {
 
   // 10 attempts per minute — brute-force protection
   @Post('register')
-  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
   register(@Body() body: RegisterDto) {
     return this.authService.register(body.name, body.email, body.password);
   }
 
   @Post('login')
-  @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
   login(@Body() body: LoginDto) {
     return this.authService.login(body.email, body.password);
   }
@@ -32,7 +32,7 @@ export class AuthController {
 
   @Patch('change-password')
   @UseGuards(JwtAuthGuard)
-  @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @Throttle({ default: { ttl: 60_000, limit: 5 } })
   changePassword(@Body() body: ChangePasswordDto, @CurrentUser() user: any) {
     return this.authService.changePassword(
       user.id,

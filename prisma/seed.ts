@@ -9,6 +9,36 @@ const prisma = new PrismaClient();
 // Prod:   frontend at vercel.app → API at render.com
 const media = (filename: string) => `/media/${filename}`;
 
+// ── Super admin credentials ─────────────────────────────────────────
+// Read from SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD. Required in production;
+// in development they fall back to well-known defaults.
+const DEV_ADMIN_EMAIL    = 'superadmin@makhtaba.com';
+const DEV_ADMIN_PASSWORD = 'SuperAdmin@123';
+
+function resolveAdminCredentials() {
+  const envEmail    = process.env.SEED_ADMIN_EMAIL?.trim();
+  const envPassword = process.env.SEED_ADMIN_PASSWORD;
+
+  if (process.env.NODE_ENV === 'production' && (!envEmail || !envPassword)) {
+    console.error(
+      '❌ SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD must be set when NODE_ENV=production.',
+    );
+    process.exit(1);
+  }
+
+  return {
+    email:           envEmail || DEV_ADMIN_EMAIL,
+    password:        envPassword || DEV_ADMIN_PASSWORD,
+    passwordFromEnv: Boolean(envPassword),
+  };
+}
+
+const ADMIN = resolveAdminCredentials();
+const adminLoginHint = () =>
+  ADMIN.passwordFromEnv
+    ? `${ADMIN.email} / (password from SEED_ADMIN_PASSWORD)`
+    : `${ADMIN.email} / ${ADMIN.password}`;
+
 // ── Scholars ─────────────────────────────────────────────────────────
 const SCHOLARS = [
   {
@@ -200,21 +230,21 @@ async function main() {
 
   // ── Super Admin ───────────────────────────────────────────────────
   let superAdmin = await prisma.user.findUnique({
-    where: { email: 'superadmin@makhtaba.com' },
+    where: { email: ADMIN.email },
   });
 
   if (!superAdmin) {
-    const hashed = await bcrypt.hash('SuperAdmin@123', 10);
+    const hashed = await bcrypt.hash(ADMIN.password, 10);
     superAdmin = await prisma.user.create({
       data: {
         name:     'Super Admin',
-        email:    'superadmin@makhtaba.com',
+        email:    ADMIN.email,
         password: hashed,
         role:     Role.SUPER_ADMIN,
         approved: true,
       },
     });
-    console.log('✅ Super admin created: superadmin@makhtaba.com / SuperAdmin@123');
+    console.log(`✅ Super admin created: ${adminLoginHint()}`);
   } else {
     console.log('✓  Super admin already exists — skipping');
   }
@@ -319,8 +349,10 @@ async function main() {
   console.log(`   Scholars : ${sc}`);
   console.log(`   Books    : ${bk}`);
   console.log(`   Events   : ${ev}`);
-  console.log('\n🔑 Login: superadmin@makhtaba.com / SuperAdmin@123');
-  console.log('   ⚠️  Change this password after first login!\n');
+  console.log(`\n🔑 Login: ${adminLoginHint()}`);
+  if (!ADMIN.passwordFromEnv) {
+    console.log('   ⚠️  Default dev password in use. Change it after first login!\n');
+  }
 }
 
 main()

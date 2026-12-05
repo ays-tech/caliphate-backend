@@ -5,6 +5,12 @@ import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { PushService } from '../push/push.service';
 import { IMAGE_TYPES } from '../common/upload.config';
+import { BookTypeEnum, BookLanguageEnum, BookFormatEnum } from './books.dto';
+
+const BOOK_STATUSES = ['DRAFT', 'PENDING', 'APPROVED', 'REJECTED'];
+
+const clamp = (n: number | undefined, min: number, max: number, fallback: number) =>
+  Number.isFinite(n) ? Math.min(max, Math.max(min, Math.trunc(n as number))) : fallback;
 
 @Injectable()
 export class BooksService {
@@ -16,6 +22,14 @@ export class BooksService {
 
   private isAdmin(role: string) {
     return role === 'ADMIN' || role === 'SUPER_ADMIN';
+  }
+
+  // Raw query strings → 400 on invalid enum values instead of a Prisma 500
+  private checkEnum(name: string, value: string | undefined, allowed: string[]) {
+    if (value && !allowed.includes(value)) {
+      throw new BadRequestException(`Invalid ${name}: must be one of ${allowed.join(', ')}`);
+    }
+    return value || undefined;
   }
 
   // ── Create ────────────────────────────────────────────────────────────
@@ -124,6 +138,12 @@ export class BooksService {
     if (userRole === 'SCHOLAR' && book.status !== 'DRAFT') {
       throw new ForbiddenException('You can only edit books in DRAFT status');
     }
+    if (userRole === 'SCHOLAR' && data.scholarId && data.scholarId !== book.scholarId) {
+      const scholar = await this.prisma.scholar.findUnique({ where: { id: data.scholarId } });
+      if (!scholar || scholar.userId !== userId) {
+        throw new ForbiddenException('You can only assign books to your own scholar profile');
+      }
+    }
 
     if (coverFile && !IMAGE_TYPES.includes(coverFile.mimetype)) {
       throw new BadRequestException('Cover must be JPEG, PNG, or WEBP');
@@ -162,7 +182,11 @@ export class BooksService {
     if (!this.isAdmin(userRole) && book.uploadedById !== userId) {
       throw new ForbiddenException('You can only add volumes to your own books');
     }
+    if (userRole === 'SCHOLAR' && book.status !== 'DRAFT') {
+      throw new ForbiddenException('You can only add volumes to books in DRAFT status');
+    }
     if (!volumeData.title?.trim()) throw new BadRequestException('Volume title is required');
+    if (!file) throw new BadRequestException('A file is required');
 
     const fileUrl  = await this.storage.uploadFile(file, 'volumes');
     const fileType = this.detectFileType(file.mimetype);
@@ -181,16 +205,19 @@ export class BooksService {
   }
 
   // ── Public list ───────────────────────────────────────────────────────
-  async findAll(query: { search?: string; scholarId?: string; status?: string; type?: string; language?: string; format?: string; page?: number; limit?: number }) {
-    const page  = Math.max(1, query.page  || 1);
-    const limit = Math.min(50, query.limit || 12);
-    const skip  = (page - 1) * limit;
-    const where: any = { status: query.status || 'APPROVED' };
+  async findAll(query: { search?: string; scholarId?: string; type?: string; language?: string; format?: string; page?: number; limit?: number }) {
+    const page     = clamp(query.page,  1, 1_000_000, 1);
+    const limit    = clamp(query.limit, 1, 50, 12);
+    const skip     = (page - 1) * limit;
+    const type     = this.checkEnum('type',     query.type,     Object.values(BookTypeEnum));
+    const language = this.checkEnum('language', query.language, Object.values(BookLanguageEnum));
+    const format   = this.checkEnum('format',   query.format,   Object.values(BookFormatEnum));
+    const where: any = { status: 'APPROVED' };
     if (query.search)    where.title     = { contains: query.search, mode: 'insensitive' };
     if (query.scholarId) where.scholarId = query.scholarId;
-    if (query.type)      where.type      = query.type;
-    if (query.language)  where.language  = query.language;
-    if (query.format)    where.format    = query.format;
+    if (type)            where.type      = type;
+    if (language)        where.language  = language;
+    if (format)          where.format    = format;
 
     const [books, total] = await Promise.all([
       this.prisma.book.findMany({
@@ -209,12 +236,13 @@ export class BooksService {
 
   // ── Admin list ────────────────────────────────────────────────────────
   async findAllAdmin(query: { search?: string; status?: string; page?: number; limit?: number }) {
-    const page  = Math.max(1, query.page  || 1);
-    const limit = Math.min(50, query.limit || 12);
-    const skip  = (page - 1) * limit;
+    const page   = clamp(query.page,  1, 1_000_000, 1);
+    const limit  = clamp(query.limit, 1, 50, 12);
+    const skip   = (page - 1) * limit;
+    const status = this.checkEnum('status', query.status, BOOK_STATUSES);
     const where: any = {};
     if (query.search) where.title  = { contains: query.search, mode: 'insensitive' };
-    if (query.status) where.status = query.status;
+    if (status)       where.status = status;
 
     const [books, total] = await Promise.all([
       this.prisma.book.findMany({
@@ -241,24 +269,29 @@ export class BooksService {
 
   async findMostRead(limit = 6) {
     return this.prisma.book.findMany({
-      where: { status: 'APPROVED' }, orderBy: { readCount: 'desc' }, take: Math.min(20, limit),
+      where: { status: 'APPROVED' }, orderBy: { readCount: 'desc' }, take: clamp(limit, 1, 20, 6),
       include: { scholar: { select: { id: true, name: true, pictureUrl: true } }, _count: { select: { volumes: true } } },
     });
   }
 
   async findRecent(limit = 6) {
     return this.prisma.book.findMany({
-      where: { status: 'APPROVED' }, orderBy: { createdAt: 'desc' }, take: Math.min(20, limit),
+      where: { status: 'APPROVED' }, orderBy: { createdAt: 'desc' }, take: clamp(limit, 1, 20, 6),
       include: { scholar: { select: { id: true, name: true, pictureUrl: true } }, _count: { select: { volumes: true } } },
     });
   }
 
-  async findOne(id: string) {
+  async findOne(id: string, user?: { id: string; role: string } | null) {
     const book = await this.prisma.book.findUnique({
       where: { id },
       include: { scholar: true, uploadedBy: { select: { id: true, name: true } }, volumes: { orderBy: { order: 'asc' } } },
     });
     if (!book) throw new NotFoundException('Book not found');
+    if (book.status !== 'APPROVED') {
+      const canSee = !!user && (this.isAdmin(user.role) || book.uploadedById === user.id);
+      if (!canSee) throw new NotFoundException('Book not found');
+      return book;
+    }
     this.prisma.book.update({ where: { id }, data: { readCount: { increment: 1 } } }).catch(() => {});
     return book;
   }
