@@ -2,7 +2,9 @@ import {
   Injectable,
   NotFoundException,
   ForbiddenException,
+  ConflictException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -52,6 +54,8 @@ export class UsersService {
   async promoteToAdmin(userId: string) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new NotFoundException('User not found');
+    if (user.role === 'SUPER_ADMIN') throw new ForbiddenException('Cannot change the super admin role');
+    if (user.role === 'ADMIN')       throw new ConflictException('User is already an admin');
 
     return this.prisma.user.update({
       where: { id: userId },
@@ -65,7 +69,15 @@ export class UsersService {
     if (!user) throw new NotFoundException('User not found');
     if (user.role === 'SUPER_ADMIN') throw new ForbiddenException('Cannot delete super admin');
 
-    await this.prisma.user.delete({ where: { id: userId } });
+    try {
+      await this.prisma.user.delete({ where: { id: userId } });
+    } catch (e) {
+      // P2003 = FK violation (user still owns books / events)
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2003') {
+        throw new ConflictException('User has books or events; reassign or delete them first');
+      }
+      throw e;
+    }
     return { message: 'User deleted' };
   }
 }

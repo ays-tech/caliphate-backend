@@ -1,14 +1,48 @@
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe, BadRequestException } from '@nestjs/common';
+import { ValidationPipe, ValidationError, BadRequestException, Logger } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { join } from 'path';
 import * as express from 'express';
 
-async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+// Nested DTO errors live in `children` with no top-level constraints
+const flattenErrors = (errors: ValidationError[]): string[] =>
+  errors.flatMap((e) => [
+    ...Object.values(e.constraints || {}),
+    ...flattenErrors(e.children || []),
+  ]);
 
-  const frontendUrl    = process.env.FRONTEND_URL || 'http://localhost:3000';
-  const allowedOrigins = [frontendUrl, 'http://localhost:3000', 'http://localhost:3001'];
+const REQUIRED_ENV_PROD = ['DATABASE_URL', 'JWT_SECRET', 'API_URL', 'FRONTEND_URL'];
+
+async function bootstrap() {
+  const logger = new Logger('Bootstrap');
+  const isProd = process.env.NODE_ENV === 'production';
+
+  // ── Env validation ────────────────────────────────────────────────────
+  if (isProd) {
+    const missing = REQUIRED_ENV_PROD.filter((k) => !process.env[k]);
+    if (missing.length) throw new Error(`Missing required env vars: ${missing.join(', ')}`);
+  }
+
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  app.enableShutdownHooks();
+
+  // ── Proxy ─────────────────────────────────────────────────────────────
+  // Behind nginx / a load balancer, req.ip must come from X-Forwarded-For or
+  // every client shares one rate-limit bucket.
+  const trustProxy = process.env.TRUST_PROXY;
+  if (trustProxy) {
+    app.getHttpAdapter().getInstance().set('trust proxy', Number(trustProxy) || trustProxy);
+  }
+
+  // ── CORS origins ──────────────────────────────────────────────────────
+  const frontendUrls = (process.env.FRONTEND_URL || 'http://localhost:3000')
+    .split(',')
+    .map((u) => u.trim().replace(/\/$/, ''))
+    .filter(Boolean);
+  const allowedOrigins = isProd
+    ? frontendUrls
+    : [...new Set([...frontendUrls, 'http://localhost:3000', 'http://localhost:3001'])];
 
   // Open CORS for static file routes — must come before enableCors()
   const openCors = (_req: any, res: any, next: any) => {
@@ -29,11 +63,11 @@ async function bootstrap() {
 
   // API CORS — restricted to frontend
   app.enableCors({
-    origin: (origin: string | undefined, callback: Function) => {
+    origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
       if (!origin) return callback(null, true);
       if (allowedOrigins.includes(origin)) return callback(null, true);
-      console.warn(`[CORS] Blocked: ${origin}`);
-      return callback(new Error('Not allowed by CORS'));
+      logger.warn(`CORS blocked: ${origin}`);
+      return callback(null, false);
     },
     methods:              ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders:       ['Content-Type', 'Authorization'],
@@ -49,21 +83,12 @@ async function bootstrap() {
       forbidNonWhitelisted: false,
       transform:            true,
       transformOptions:     { enableImplicitConversion: true },
-      exceptionFactory: (errors) => {
-        const messages = errors.map((e) =>
-          Object.values(e.constraints || {}).join(', '),
-        );
-        return new BadRequestException(messages);
-      },
+      exceptionFactory: (errors) => new BadRequestException(flattenErrors(errors)),
     }),
   );
 
   const port = process.env.PORT || 3001;
   await app.listen(port);
-  console.log(`🚀 Backend running on http://localhost:${port}`);
-  console.log(`🌐 CORS allowed: ${allowedOrigins.join(', ')}`);
-  console.log(`🖼️  /media/   → ${join(process.cwd(), 'media')}`);
-  console.log(`📁  /uploads/ → ${join(process.cwd(), 'uploads')}`);
-  console.log('📚 CaliphateMakhtaba API ready');
+  logger.log(`API listening on :${port} (${isProd ? 'production' : 'development'}) · CORS: ${allowedOrigins.join(', ')}`);
 }
 bootstrap();

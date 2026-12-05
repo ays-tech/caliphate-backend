@@ -5,10 +5,11 @@ import {
   Delete,
   Param,
   UseGuards,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { UsersService } from './users.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { RolesGuard } from '../auth/roles.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../common/enums/role.enum';
 
@@ -31,19 +32,19 @@ export class UsersController {
 
   @Patch(':id/approve')
   @Roles(Role.SUPER_ADMIN)
-  approveAdmin(@Param('id') id: string) {
+  approveAdmin(@Param('id', ParseUUIDPipe) id: string) {
     return this.usersService.approveAdmin(id);
   }
 
   @Patch(':id/promote')
   @Roles(Role.SUPER_ADMIN)
-  promoteToAdmin(@Param('id') id: string) {
+  promoteToAdmin(@Param('id', ParseUUIDPipe) id: string) {
     return this.usersService.promoteToAdmin(id);
   }
 
   @Delete(':id')
   @Roles(Role.SUPER_ADMIN)
-  deleteUser(@Param('id') id: string) {
+  deleteUser(@Param('id', ParseUUIDPipe) id: string) {
     return this.usersService.deleteUser(id);
   }
 }

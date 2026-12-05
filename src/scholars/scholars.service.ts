@@ -1,7 +1,10 @@
 import { Injectable, NotFoundException, ConflictException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import { ScholarClaimStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { ApplyScholarDto, UpdateScholarProfileDto, CreateScholarDto, UpdateScholarDto } from './dto/scholar.dto';
+
+const CLAIM_STATUSES: ScholarClaimStatus[] = ['PENDING', 'APPROVED', 'REJECTED'];
 
 @Injectable()
 export class ScholarsService {
@@ -43,8 +46,11 @@ export class ScholarsService {
 
   // ── Admin: application review ─────────────────────────────────────────
   async listApplications(status?: string) {
+    if (status && !CLAIM_STATUSES.includes(status as ScholarClaimStatus)) {
+      throw new BadRequestException(`Invalid status: must be one of ${CLAIM_STATUSES.join(', ')}`);
+    }
     return this.prisma.scholar.findMany({
-      where: { claimStatus: status ? (status as any) : { not: null } },
+      where: { claimStatus: status ? (status as ScholarClaimStatus) : { not: null } },
       include: { user: { select: { id: true, name: true, email: true, role: true } } },
       orderBy: { createdAt: 'asc' },
     });
@@ -54,9 +60,10 @@ export class ScholarsService {
     const scholar = await this.prisma.scholar.findUnique({ where: { id: scholarId } });
     if (!scholar) throw new NotFoundException('Scholar not found');
     if (!scholar.userId) throw new BadRequestException('This scholar has no user account');
+    // Only promote plain users — never demote an admin who also applied
     const [updated] = await this.prisma.$transaction([
       this.prisma.scholar.update({ where: { id: scholarId }, data: { claimStatus: 'APPROVED', reviewNote: note || null }, include: { user: { select: { id: true, name: true, email: true } } } }),
-      this.prisma.user.update({ where: { id: scholar.userId }, data: { role: 'SCHOLAR' } }),
+      this.prisma.user.updateMany({ where: { id: scholar.userId, role: 'USER' }, data: { role: 'SCHOLAR' } }),
     ]);
     return updated;
   }
@@ -113,13 +120,16 @@ export class ScholarsService {
   async delete(id: string) {
     const scholar = await this.prisma.scholar.findUnique({ where: { id }, include: { books: { include: { volumes: true } } } });
     if (!scholar) throw new NotFoundException('Scholar not found');
+    await this.prisma.$transaction([
+      this.prisma.book.deleteMany({ where: { scholarId: id } }),
+      this.prisma.scholar.delete({ where: { id } }),
+    ]);
+    // Files removed only after the DB delete commits
     for (const book of scholar.books) {
       if (book.coverUrl) this.storage.deleteFile(book.coverUrl).catch(() => {});
       for (const vol of book.volumes) this.storage.deleteFile(vol.fileUrl).catch(() => {});
     }
     if (scholar.pictureUrl) this.storage.deleteFile(scholar.pictureUrl).catch(() => {});
-    await this.prisma.book.deleteMany({ where: { scholarId: id } });
-    await this.prisma.scholar.delete({ where: { id } });
     return { message: 'Scholar and all associated books deleted' };
   }
 }

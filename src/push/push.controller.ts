@@ -5,10 +5,11 @@ import {
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { PushService } from './push.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { RolesGuard } from '../auth/roles.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../common/enums/role.enum';
 import { PrismaService } from '../prisma/prisma.service';
+import { SubscribeDto, UnsubscribeDto, BroadcastDto } from './push.dto';
 
 @Controller('push')
 export class PushController {
@@ -24,18 +25,12 @@ export class PushController {
   }
 
   @Post('subscribe')
-  @SkipThrottle()
-  subscribe(@Body() body: {
-    endpoint: string;
-    keys: { p256dh: string; auth: string };
-    userId?: string;
-  }) {
+  subscribe(@Body() body: SubscribeDto) {
     return this.pushService.subscribe(body);
   }
 
   @Delete('unsubscribe')
-  @SkipThrottle()
-  unsubscribe(@Body() body: { endpoint: string }) {
+  unsubscribe(@Body() body: UnsubscribeDto) {
     return this.pushService.unsubscribe(body.endpoint);
   }
 
@@ -55,11 +50,7 @@ export class PushController {
   @Roles(Role.ADMIN, Role.SUPER_ADMIN)
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   @HttpCode(200)
-  async broadcast(@Body() body: {
-    title:   string;
-    message: string;
-    url?:    string;
-  }) {
+  async broadcast(@Body() body: BroadcastDto) {
     if (!body.title?.trim())   return { sent: 0, error: 'Title is required' };
     if (!body.message?.trim()) return { sent: 0, error: 'Message is required' };
 

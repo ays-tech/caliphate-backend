@@ -4,7 +4,7 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
-package-lock.json
+# package-lock.json is committed for reproducible `npm ci` builds
 yarn.lock
 pnpm-lock.yaml
 
@@ -14,6 +14,7 @@ dist/
 # Environment
 .env
 .env.*
+!.env.example
 
 # Debug
 *.log
@@ -37,3 +38,7 @@ Thumbs.db
 # Optional
 coverage/
 
+
+# Uploaded files (runtime data, back these up separately)
+uploads/
+tmp-uploads/
