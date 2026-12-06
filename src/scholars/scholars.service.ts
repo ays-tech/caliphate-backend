@@ -96,7 +96,8 @@ export class ScholarsService {
     return this.prisma.scholar.findMany({
       where: search?.trim() ? { name: { contains: search.trim(), mode: 'insensitive' } } : {},
       include: { _count: { select: { books: true } } },
-      orderBy: { createdAt: 'desc' },
+      // Most works first (Shehu Usman, Abdullahi, ...), then alphabetical
+      orderBy: [{ books: { _count: 'desc' } }, { name: 'asc' }],
     });
   }
 
