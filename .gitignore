@@ -47,3 +47,6 @@ tmp-uploads/
 ecosystem.config.js
 .seeded
 deploy/
+
+# Content downloaded from the old PHP site (scripts/legacy/scrape.py)
+legacy-data/

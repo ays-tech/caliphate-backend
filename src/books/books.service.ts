@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { PushService } from '../push/push.service';
 import { IMAGE_TYPES } from '../common/upload.config';
+import { searchBookIds } from '../common/arabic-search';
 import { BookTypeEnum, BookLanguageEnum, BookFormatEnum } from './books.dto';
 
 const BOOK_STATUSES = ['DRAFT', 'PENDING', 'APPROVED', 'REJECTED'];
@@ -213,7 +214,10 @@ export class BooksService {
     const language = this.checkEnum('language', query.language, Object.values(BookLanguageEnum));
     const format   = this.checkEnum('format',   query.format,   Object.values(BookFormatEnum));
     const where: any = { status: 'APPROVED' };
-    if (query.search)    where.title     = { contains: query.search, mode: 'insensitive' };
+    if (query.search?.trim()) {
+      const ids = await searchBookIds(this.prisma, query.search);
+      if (ids) where.id = { in: ids };
+    }
     if (query.scholarId) where.scholarId = query.scholarId;
     if (type)            where.type      = type;
     if (language)        where.language  = language;
@@ -241,7 +245,10 @@ export class BooksService {
     const skip   = (page - 1) * limit;
     const status = this.checkEnum('status', query.status, BOOK_STATUSES);
     const where: any = {};
-    if (query.search) where.title  = { contains: query.search, mode: 'insensitive' };
+    if (query.search?.trim()) {
+      const ids = await searchBookIds(this.prisma, query.search);
+      if (ids) where.id = { in: ids };
+    }
     if (status)       where.status = status;
 
     const [books, total] = await Promise.all([

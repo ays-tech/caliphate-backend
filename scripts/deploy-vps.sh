@@ -28,7 +28,7 @@ fi
 echo "→ Copying code to $SERVER:$REMOTE_DIR"
 ssh "$SERVER" "sudo mkdir -p $REMOTE_DIR && (command -v rsync >/dev/null || (sudo apt-get update -y && sudo apt-get install -y rsync))"
 rsync -az --delete --rsync-path="sudo rsync" \
-  --exclude node_modules --exclude dist --exclude .git --exclude deploy \
+  --exclude node_modules --exclude dist --exclude .git --exclude deploy --exclude legacy-data \
   --exclude .env --exclude '.env.*' --exclude uploads --exclude tmp-uploads \
   --exclude .seeded --exclude ecosystem.config.js --exclude '*.log' --exclude .DS_Store \
   "$ROOT/" "$SERVER:$REMOTE_DIR/"
