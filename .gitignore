@@ -42,3 +42,8 @@ coverage/
 # Uploaded files (runtime data, back these up separately)
 uploads/
 tmp-uploads/
+
+# VPS deploy config (scripts/deploy-vps.sh) and generated PM2 file
+ecosystem.config.js
+.seeded
+deploy/

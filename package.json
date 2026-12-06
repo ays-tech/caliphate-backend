@@ -11,7 +11,8 @@
     "start:prod": "node dist/main",
     "migrate:deploy": "prisma migrate deploy",
     "seed": "prisma db seed",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "deploy:vps": "bash scripts/deploy-vps.sh"
   },
   "dependencies": {
     "@nestjs/common": "^10.0.0",
