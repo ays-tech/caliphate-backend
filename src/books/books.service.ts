@@ -25,6 +25,27 @@ export class BooksService {
     return role === 'ADMIN' || role === 'SUPER_ADMIN';
   }
 
+  // Non-admins may change a book only while it is theirs, on their own approved
+  // scholar profile, and still a DRAFT or REJECTED (rejected books go back to DRAFT).
+  private async assertScholarCanChange(
+    book: { uploadedById: string; scholarId: string; status: string },
+    userId: string, userRole: string, action: string,
+  ) {
+    if (this.isAdmin(userRole)) return;
+    if (book.uploadedById !== userId) throw new ForbiddenException(`You can only ${action} your own books`);
+    if (userRole !== 'SCHOLAR')       throw new ForbiddenException('Only scholars can manage books');
+    const scholar = await this.prisma.scholar.findUnique({ where: { userId } });
+    if (!scholar || scholar.claimStatus !== 'APPROVED') {
+      throw new ForbiddenException('Your scholar profile must be approved first');
+    }
+    if (book.scholarId !== scholar.id) {
+      throw new ForbiddenException('This book is not on your scholar profile');
+    }
+    if (book.status !== 'DRAFT' && book.status !== 'REJECTED') {
+      throw new ForbiddenException(`This book is ${book.status.toLowerCase()}; only draft or rejected books can be changed`);
+    }
+  }
+
   // Raw query strings → 400 on invalid enum values instead of a Prisma 500
   private checkEnum(name: string, value: string | undefined, allowed: string[]) {
     if (value && !allowed.includes(value)) {
@@ -102,18 +123,10 @@ export class BooksService {
     const book = await this.prisma.book.findUnique({ where: { id } });
     if (!book) throw new NotFoundException('Book not found');
 
-    if (!this.isAdmin(userRole) && book.uploadedById !== userId) {
-      throw new ForbiddenException('You can only submit your own books');
+    if (book.status !== 'DRAFT' && book.status !== 'REJECTED') {
+      throw new BadRequestException(`Book is ${book.status.toLowerCase()} — only draft or rejected books can be submitted`);
     }
-    if (book.status !== 'DRAFT') {
-      throw new BadRequestException(`Book is ${book.status.toLowerCase()} — only DRAFT books can be submitted`);
-    }
-    if (userRole === 'SCHOLAR') {
-      const scholar = await this.prisma.scholar.findUnique({ where: { userId } });
-      if (!scholar || scholar.claimStatus !== 'APPROVED') {
-        throw new ForbiddenException('Your scholar profile must be approved before submitting books');
-      }
-    }
+    await this.assertScholarCanChange(book, userId, userRole, 'submit');
 
     return this.prisma.book.update({
       where: { id },
@@ -133,18 +146,9 @@ export class BooksService {
     const book = await this.prisma.book.findUnique({ where: { id } });
     if (!book) throw new NotFoundException('Book not found');
 
-    if (!this.isAdmin(userRole) && book.uploadedById !== userId) {
-      throw new ForbiddenException('You can only edit your own books');
-    }
-    if (userRole === 'SCHOLAR' && book.status !== 'DRAFT') {
-      throw new ForbiddenException('You can only edit books in DRAFT status');
-    }
-    if (userRole === 'SCHOLAR' && data.scholarId && data.scholarId !== book.scholarId) {
-      const scholar = await this.prisma.scholar.findUnique({ where: { id: data.scholarId } });
-      if (!scholar || scholar.userId !== userId) {
-        throw new ForbiddenException('You can only assign books to your own scholar profile');
-      }
-    }
+    await this.assertScholarCanChange(book, userId, userRole, 'edit');
+    // Scholars stay on their own profile (checked above), so ignore any reassignment
+    if (!this.isAdmin(userRole)) data.scholarId = undefined;
 
     if (coverFile && !IMAGE_TYPES.includes(coverFile.mimetype)) {
       throw new BadRequestException('Cover must be JPEG, PNG, or WEBP');
@@ -166,7 +170,8 @@ export class BooksService {
         ...(data.language                  && { language:    data.language as any }),
         ...(data.format                    && { format:      data.format as any }),
         coverUrl,
-        status: this.isAdmin(userRole) ? ('PENDING' as any) : book.status,
+        // Scholar edits keep (or return) the book to DRAFT; the review note stays until resubmission
+        status: this.isAdmin(userRole) ? ('PENDING' as any) : ('DRAFT' as any),
       },
       include: {
         scholar:    true,
@@ -180,20 +185,19 @@ export class BooksService {
   async addVolume(bookId: string, volumeData: { title: string; order?: number }, file: Express.Multer.File, userId: string, userRole: string) {
     const book = await this.prisma.book.findUnique({ where: { id: bookId } });
     if (!book) throw new NotFoundException('Book not found');
-    if (!this.isAdmin(userRole) && book.uploadedById !== userId) {
-      throw new ForbiddenException('You can only add volumes to your own books');
-    }
-    if (userRole === 'SCHOLAR' && book.status !== 'DRAFT') {
-      throw new ForbiddenException('You can only add volumes to books in DRAFT status');
-    }
+    await this.assertScholarCanChange(book, userId, userRole, 'add volumes to');
     if (!volumeData.title?.trim()) throw new BadRequestException('Volume title is required');
     if (!file) throw new BadRequestException('A file is required');
 
     const fileUrl  = await this.storage.uploadFile(file, 'volumes');
     const fileType = this.detectFileType(file.mimetype);
-    return this.prisma.bookVolume.create({
+    const volume = await this.prisma.bookVolume.create({
       data: { bookId, title: volumeData.title.trim(), fileUrl, fileType, order: volumeData.order || 1 },
     });
+    if (!this.isAdmin(userRole) && book.status === 'REJECTED') {
+      await this.prisma.book.update({ where: { id: bookId }, data: { status: 'DRAFT' } });
+    }
+    return volume;
   }
 
   private detectFileType(mimetype: string): string {
