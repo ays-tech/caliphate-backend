@@ -61,6 +61,21 @@ async function bootstrap() {
   app.use('/uploads', openCors);
   app.use('/uploads', express.static(join(process.cwd(), 'uploads'), { maxAge: '7d', etag: true }));
 
+  // robots.txt for the API host. The public site (www) has its own robots and
+  // sitemap; here crawlers may fetch cover and scholar images (they appear on
+  // site pages) but not raw API responses or book files.
+  app.use('/robots.txt', (_req: express.Request, res: express.Response) => {
+    res.type('text/plain').setHeader('Cache-Control', 'public, max-age=86400');
+    res.send([
+      'User-agent: *',
+      'Allow: /uploads/covers/',
+      'Allow: /uploads/scholars/',
+      'Allow: /media/',
+      'Disallow: /',
+      '',
+    ].join('\n'));
+  });
+
   // API CORS — restricted to frontend
   app.enableCors({
     origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
