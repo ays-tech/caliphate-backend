@@ -101,6 +101,18 @@ export class ScholarsService {
     });
   }
 
+  async findSummary(id: string) {
+    const scholar = await this.prisma.scholar.findUnique({
+      where:  { id },
+      select: {
+        id: true, name: true, biography: true, pictureUrl: true, updatedAt: true,
+        _count: { select: { books: { where: { status: 'APPROVED' } } } },
+      },
+    });
+    if (!scholar) throw new NotFoundException('Scholar not found');
+    return scholar;
+  }
+
   async findOne(id: string) {
     const scholar = await this.prisma.scholar.findUnique({
       where: { id },

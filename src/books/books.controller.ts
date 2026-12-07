@@ -96,6 +96,14 @@ export class BooksController {
     return this.booksService.getSignedVolumeUrl(volumeId);
   }
 
+  // Light, side-effect-free summary for page titles and link previews
+  // (does not count as a read). Approved books only.
+  @Get(':id/summary')
+  @SkipThrottle()
+  findSummary(@Param('id', ParseUUIDPipe) id: string) {
+    return this.booksService.findSummary(id);
+  }
+
   // Non-approved books are visible only to admins and the uploader
   @Get(':id')
   @UseGuards(OptionalJwtAuthGuard)

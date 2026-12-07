@@ -307,6 +307,20 @@ export class BooksService {
     return book;
   }
 
+  async findSummary(id: string) {
+    const book = await this.prisma.book.findFirst({
+      where:  { id, status: 'APPROVED' },
+      select: {
+        id: true, title: true, description: true, coverUrl: true,
+        type: true, language: true, format: true, updatedAt: true,
+        scholar: { select: { id: true, name: true } },
+        _count:  { select: { volumes: true } },
+      },
+    });
+    if (!book) throw new NotFoundException('Book not found');
+    return book;
+  }
+
   async approve(id: string) {
     const book = await this.prisma.book.findUnique({ where: { id }, include: { scholar: true } });
     if (!book) throw new NotFoundException('Book not found');

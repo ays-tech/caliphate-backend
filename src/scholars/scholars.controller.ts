@@ -30,6 +30,10 @@ export class ScholarsController {
     return this.scholarsService.apply(user.id, dto, pic);
   }
 
+  // Light summary for page titles and link previews
+  @Get(':id/summary') @SkipThrottle()
+  findSummary(@Param('id', ParseUUIDPipe) id: string) { return this.scholarsService.findSummary(id); }
+
   @Get(':id') @SkipThrottle()
   findOne(@Param('id', ParseUUIDPipe) id: string) { return this.scholarsService.findOne(id); }
 
