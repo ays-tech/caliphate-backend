@@ -9,6 +9,7 @@ import { ScholarsModule } from './scholars/scholars.module';
 import { BooksModule } from './books/books.module';
 import { EventsModule } from './events/events.module';
 import { PushModule } from './push/push.module';
+import { SettingsModule } from './settings/settings.module';
 import { HealthController } from './health/health.controller';
 
 @Module({
@@ -24,6 +25,7 @@ import { HealthController } from './health/health.controller';
     BooksModule,
     EventsModule,
     PushModule,
+    SettingsModule,
   ],
   controllers: [HealthController],
   providers: [

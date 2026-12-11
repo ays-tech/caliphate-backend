@@ -1,11 +1,11 @@
 generator client {
   provider = "prisma-client-js"
 }
+
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
-
 
 enum Role {
   USER
@@ -44,55 +44,61 @@ enum BookFormat {
   AUDIO
   VIDEO
 }
+
 model User {
-  id        String   @id @default(uuid())
-  name      String
-  email     String   @unique
-  password  String
-  role      Role     @default(USER)
-  approved  Boolean  @default(false)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  books         Book[]
-  events        Event[]
+  id             String   @id @default(uuid())
+  name           String
+  email          String   @unique
+  password       String
+  role           Role     @default(USER)
+  approved       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  books          Book[]
+  events         Event[]
   scholarProfile Scholar?
 }
+
 model Scholar {
-  id         String   @id @default(uuid())
-  name       String
-  biography  String?
-  pictureUrl String?
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  id          String              @id @default(uuid())
+  name        String
+  biography   String?
+  pictureUrl  String?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
   userId      String?             @unique
   user        User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
   claimStatus ScholarClaimStatus?
   reviewNote  String?
-  books Book[]
+  books       Book[]
+
   @@index([claimStatus])
 }
+
 model Book {
-  id          String       @id @default(uuid())
-  title       String
-  description String?
-  coverUrl    String?
-  type        BookType     @default(UNPUBLISHED)
-  status      BookStatus   @default(DRAFT)
-  language    BookLanguage @default(ARABIC)
-  format      BookFormat   @default(BOOK)
-  readCount   Int          @default(0)
-  reviewNote  String?
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  id           String       @id @default(uuid())
+  title        String
+  description  String?
+  coverUrl     String?
+  type         BookType     @default(UNPUBLISHED)
+  status       BookStatus   @default(DRAFT)
+  language     BookLanguage @default(ARABIC)
+  format       BookFormat   @default(BOOK)
+  readCount    Int          @default(0)
+  reviewNote   String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
   scholarId    String
-  scholar      Scholar @relation(fields: [scholarId], references: [id])
+  scholar      Scholar      @relation(fields: [scholarId], references: [id])
   uploadedById String
-  uploadedBy   User    @relation(fields: [uploadedById], references: [id])
-  volumes BookVolume[]
+  uploadedBy   User         @relation(fields: [uploadedById], references: [id])
+  volumes      BookVolume[]
+
   @@index([status])
   @@index([scholarId])
   @@index([uploadedById])
 }
+
 model BookVolume {
   id        String   @id @default(uuid())
   title     String
@@ -100,9 +106,10 @@ model BookVolume {
   fileType  String
   order     Int      @default(1)
   createdAt DateTime @default(now())
-  bookId String
-  book   Book   @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  bookId    String
+  book      Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
 }
+
 model Event {
   id          String   @id @default(uuid())
   title       String
@@ -110,8 +117,9 @@ model Event {
   date        DateTime
   createdAt   DateTime @default(now())
   createdById String
-  createdBy   User   @relation(fields: [createdById], references: [id])
+  createdBy   User     @relation(fields: [createdById], references: [id])
 }
+
 model PushSubscription {
   id        String   @id @default(uuid())
   endpoint  String   @unique
@@ -119,4 +127,14 @@ model PushSubscription {
   auth      String
   userId    String?
   createdAt DateTime @default(now())
+}
+
+// Site-wide settings the super admin edits (branding, contact, social links,
+// home page). A single row (id = 1) holding one JSON document; the shape and
+// defaults live in src/settings/settings.defaults.ts.
+model SiteSettings {
+  id          Int      @id @default(1)
+  data        Json
+  updatedAt   DateTime @updatedAt
+  updatedById String?
 }

@@ -62,7 +62,7 @@ async function bootstrap() {
   app.use('/uploads', express.static(join(process.cwd(), 'uploads'), { maxAge: '7d', etag: true }));
 
   // robots.txt for the API host. The public site (www) has its own robots and
-  // sitemap; here crawlers may fetch cover and scholar images (they appear on
+  // sitemap; here crawlers may fetch cover, scholar and site (logo, hero) images (they appear on
   // site pages) but not raw API responses or book files.
   app.use('/robots.txt', (_req: express.Request, res: express.Response) => {
     res.type('text/plain').setHeader('Cache-Control', 'public, max-age=86400');
@@ -70,6 +70,7 @@ async function bootstrap() {
       'User-agent: *',
       'Allow: /uploads/covers/',
       'Allow: /uploads/scholars/',
+      'Allow: /uploads/site/',
       'Allow: /media/',
       'Disallow: /',
       '',

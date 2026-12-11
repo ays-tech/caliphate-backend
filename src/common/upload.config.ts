@@ -80,6 +80,13 @@ export const imageUploadOptions = {
   fileFilter: imageFilter,
 };
 
+/** Site settings images (logo, favicon, share image, hero photos): up to 10 MB. */
+export const siteImageUploadOptions = {
+  storage:    multer.memoryStorage(),
+  limits:     { fileSize: 10 * MB },
+  fileFilter: imageFilter,
+};
+
 /**
  * For single volume file uploads (PDF / EPUB / audio / video / image).
  * Max 500 MB to accommodate large video lectures.

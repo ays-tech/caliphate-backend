@@ -37,11 +37,21 @@ const MIME_EXT: Record<string, string> = {
   'image/avif':           'avif',
 };
 
-// Max dimensions per folder type
-const IMAGE_CONFIG: Record<string, { width: number; height: number; quality: number }> = {
+// Max dimensions per folder type, or per named preset passed to uploadFile().
+// `fit: 'cover'` crops to the exact size; `format` defaults to WebP.
+type ImageConfig = {
+  width: number; height: number; quality: number;
+  fit?: 'inside' | 'cover'; format?: 'webp' | 'jpeg' | 'png';
+};
+const IMAGE_CONFIG: Record<string, ImageConfig> = {
   scholars: { width: 400,  height: 400,  quality: 82 }, // profile photos — square crop
   covers:   { width: 600,  height: 900,  quality: 82 }, // book covers — portrait
   avatars:  { width: 400,  height: 400,  quality: 82 }, // same as scholars
+  // Site settings images (super admin)
+  'site-logo':    { width: 512,  height: 512,  quality: 90, format: 'png' },                // keeps transparency
+  'site-favicon': { width: 512,  height: 512,  quality: 90, format: 'png', fit: 'cover' },  // square; PNG works everywhere
+  'site-share':   { width: 1200, height: 630,  quality: 82, format: 'jpeg', fit: 'cover' }, // WhatsApp/Facebook skip WebP
+  'site-hero':    { width: 1920, height: 1200, quality: 78 },
   default:  { width: 1200, height: 1200, quality: 80 }, // anything else
 };
 
@@ -60,7 +70,7 @@ export class StorageService implements OnModuleInit {
       this.logger.warn('API_URL not set — upload URLs will point at http://localhost:3001');
     }
 
-    for (const folder of ['covers', 'scholars', 'volumes', 'avatars']) {
+    for (const folder of ['covers', 'scholars', 'volumes', 'avatars', 'site']) {
       const dir = path.join(this.uploadDir, folder);
       if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true });
@@ -97,9 +107,9 @@ export class StorageService implements OnModuleInit {
   // ── Upload ────────────────────────────────────────────────────────────
   // Accepts memory-stored files (file.buffer) and disk-stored temp files
   // (file.path). Temp files are moved into place or removed.
-  async uploadFile(file: Express.Multer.File, folder: string): Promise<string> {
+  async uploadFile(file: Express.Multer.File, folder: string, preset?: string): Promise<string> {
     try {
-      return await this.store(file, folder);
+      return await this.store(file, folder, preset);
     } finally {
       await this.discardTemp(file);
     }
@@ -112,7 +122,7 @@ export class StorageService implements OnModuleInit {
     );
   }
 
-  private async store(file: Express.Multer.File, folder: string): Promise<string> {
+  private async store(file: Express.Multer.File, folder: string, preset?: string): Promise<string> {
     if (!file?.size || (!file.path && !file.buffer?.length)) {
       throw new BadRequestException('File is empty');
     }
@@ -127,19 +137,22 @@ export class StorageService implements OnModuleInit {
 
     // ── Compress images with sharp ───────────────────────────────────
     if (isImage && sharp) {
-      const cfg      = IMAGE_CONFIG[folder] || IMAGE_CONFIG.default;
-      const filename = `${uuidv4()}.webp`;
+      const cfg      = IMAGE_CONFIG[preset || folder] || IMAGE_CONFIG.default;
+      const format   = cfg.format || 'webp';
+      const filename = `${uuidv4()}.${format === 'jpeg' ? 'jpg' : format}`;
       const filePath = path.join(folderPath, filename);
       const before   = file.size;
 
-      await sharp(source)
+      let img = sharp(source)
         .rotate()                        // auto-rotate from EXIF
         .resize(cfg.width, cfg.height, {
-          fit:         'inside',         // never upscale, keep aspect ratio
-          withoutEnlargement: true,
-        })
-        .webp({ quality: cfg.quality })  // convert everything to WebP
-        .toFile(filePath);
+          fit:         cfg.fit || 'inside',  // default: never upscale, keep aspect ratio
+          withoutEnlargement: cfg.fit !== 'cover',
+        });
+      img = format === 'jpeg' ? img.flatten({ background: '#ffffff' }).jpeg({ quality: cfg.quality, mozjpeg: true })
+          : format === 'png'  ? img.png({ compressionLevel: 9 })
+          :                     img.webp({ quality: cfg.quality });
+      await img.toFile(filePath);
 
       const after = fs.statSync(filePath).size;
       this.logger.log(
